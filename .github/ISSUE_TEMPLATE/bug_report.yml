@@ -1,0 +1,19 @@
+name: Bug Report
+description: Report a zipalign, AXML, split-APK, or APK Sig Block issue
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: Host OS & Python version
+      placeholder: "Windows 11, Python 3.12, apkit 0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Command & Error Output
+      render: text
+    validations:
+      required: true
