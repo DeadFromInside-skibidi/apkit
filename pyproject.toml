@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "apkit"
-version = "0.1.0"
+version = "0.2.0"
 description = "Zero-JVM Android .apk/.apks zipalign, binary AXML manifest parser/patcher, APK Signature Block v2 digest verifier & split-APK merger"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -28,6 +28,7 @@ dependencies = []
 
 [project.scripts]
 apkit = "apkit.__main__:main"
+apkit-gui = "apkit.gui:launch_gui"
 
 [tool.setuptools.packages.find]
 include = ["apkit*"]
