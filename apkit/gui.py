@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
 import traceback
 import zipfile
@@ -48,7 +49,13 @@ def launch_gui() -> None:
     nb.pack(fill="both", expand=True, padx=10, pady=(10, 4))
 
     def make_log(parent, height=12):
-        return tk.Text(parent, height=height, wrap="word", state="disabled", font=("Consolas", 9))
+        frame = ttk.Frame(parent)
+        box = tk.Text(frame, height=height, wrap="word", state="disabled", font=("Consolas", 9))
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=box.yview)
+        box.configure(yscrollcommand=vsb.set)
+        box.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+        return frame, box
 
     def log_to(box, msg):
         box.configure(state="normal")
@@ -73,11 +80,13 @@ def launch_gui() -> None:
     ttk.Label(top, text="APK:").pack(side="left", padx=(0, 6))
     ttk.Entry(top, textvariable=apk_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-    align_log = make_log(tab_align, height=14)
-    align_log.pack(fill="both", expand=True, pady=(0, 8))
+    align_log_frame, align_log = make_log(tab_align, height=14)
+    align_log_frame.pack(fill="both", expand=True, pady=(0, 8))
 
     def _inspect_apk(path=None):
-        target = (path or apk_var.get()).strip()
+        if path == "":
+            return
+        target = (apk_var.get() if path is None else path).strip()
         if not target:
             return
         apk_var.set(target)
@@ -97,22 +106,29 @@ def launch_gui() -> None:
                     m = info["manifest"]
                     log_to(align_log, f"Package: {m.get('package')} | version {m.get('version_name')} "
                                       f"({m.get('version_code')}) | debuggable={m.get('debuggable')}")
-            status_var.set(f"Inspected {os.path.basename(target)}")
+                status_var.set(
+                    f"Inspected {os.path.basename(target)} — "
+                    + ("aligned OK" if info["aligned"] else f"{len(info['alignment_problems'])} alignment issue(s)")
+                )
+            else:
+                status_var.set(f"Inspected {os.path.basename(target)}")
         except Exception as exc:
-            messagebox.showerror("APK Error", str(exc))
+            messagebox.showerror("APK Error", str(exc), parent=root)
             status_var.set("Inspection failed")
 
     def _align():
         target = apk_var.get().strip()
         if not target:
-            messagebox.showwarning("Missing APK", "Choose an APK first.")
+            messagebox.showwarning("Missing APK", "Choose an APK first.", parent=root)
             return
-        out = filedialog.asksaveasfilename(title="Save aligned APK", initialfile="aligned.apk")
+        out = filedialog.asksaveasfilename(parent=root, title="Save aligned APK", initialfile="aligned.apk")
         if not out:
             return
         try:
             with open(target, "rb") as fh:
                 aligned = zipalign_bytes(fh.read())
+            if os.path.abspath(out) == os.path.abspath(target):
+                shutil.copy2(target, target + ".bak")
             with open(out, "wb") as fh:
                 fh.write(aligned)
             problems = verify_zipalign(aligned)
@@ -120,7 +136,7 @@ def launch_gui() -> None:
             _inspect_apk(out)
             status_var.set("APK aligned")
         except Exception as exc:
-            messagebox.showerror("Align Failed", str(exc))
+            messagebox.showerror("Align Failed", str(exc), parent=root)
 
     def _verify():
         target = apk_var.get().strip()
@@ -132,13 +148,13 @@ def launch_gui() -> None:
             if problems:
                 for problem in problems:
                     log_to(align_log, f"ERROR: {problem}")
-                messagebox.showerror("Alignment Failed", problems[0])
+                messagebox.showerror("Alignment Failed", problems[0], parent=root)
             else:
                 log_to(align_log, "Alignment OK")
-                messagebox.showinfo("Alignment OK", "All stored entries are aligned.")
+                messagebox.showinfo("Alignment OK", "All stored entries are aligned.", parent=root)
             status_var.set("Verification finished")
         except Exception as exc:
-            messagebox.showerror("Verify Failed", str(exc))
+            messagebox.showerror("Verify Failed", str(exc), parent=root)
 
     btns = ttk.Frame(tab_align)
     btns.pack(fill="x")
@@ -146,7 +162,7 @@ def launch_gui() -> None:
         btns,
         text="Open APK...",
         command=lambda: _inspect_apk(
-            filedialog.askopenfilename(title="Select APK", filetypes=[("APK/ZIP", "*.apk *.zip"), ("All files", "*.*")])
+            filedialog.askopenfilename(parent=root, title="Select APK", filetypes=[("APK/ZIP", "*.apk *.zip"), ("All files", "*.*")])
         ),
     ).pack(side="left", padx=(0, 6))
     ttk.Button(btns, text="Inspect", command=_inspect_apk).pack(side="left", padx=(0, 6))
@@ -165,13 +181,15 @@ def launch_gui() -> None:
     ttk.Label(mtop, text="Manifest:").pack(side="left", padx=(0, 6))
     ttk.Entry(mtop, textvariable=axml_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-    manifest_log = make_log(tab_manifest, height=13)
-    manifest_log.pack(fill="both", expand=True, pady=(0, 8))
+    manifest_log_frame, manifest_log = make_log(tab_manifest, height=13)
+    manifest_log_frame.pack(fill="both", expand=True, pady=(0, 8))
 
     debug_var = tk.BooleanVar(value=True)
 
     def _show_manifest(path=None):
-        target = (path or axml_var.get()).strip()
+        if path == "":
+            return
+        target = (axml_var.get() if path is None else path).strip()
         if not target:
             return
         axml_var.set(target)
@@ -192,26 +210,28 @@ def launch_gui() -> None:
                 log_to(manifest_log, line)
             status_var.set(f"Parsed {os.path.basename(target)}")
         except Exception as exc:
-            messagebox.showerror("Manifest Error", str(exc))
+            messagebox.showerror("Manifest Error", str(exc), parent=root)
 
     def _patch():
         target = axml_var.get().strip()
         if not target:
-            messagebox.showwarning("Missing Manifest", "Choose an AndroidManifest.xml first.")
+            messagebox.showwarning("Missing Manifest", "Choose an AndroidManifest.xml first.", parent=root)
             return
-        out = filedialog.asksaveasfilename(title="Save patched manifest", initialfile="AndroidManifest.xml")
+        out = filedialog.asksaveasfilename(parent=root, title="Save patched manifest", initialfile="AndroidManifest.xml")
         if not out:
             return
         try:
             with open(target, "rb") as fh:
                 patched = patch_axml_debuggable(fh.read(), bool(debug_var.get()))
+            if os.path.abspath(out) == os.path.abspath(target):
+                shutil.copy2(target, target + ".bak")
             with open(out, "wb") as fh:
                 fh.write(patched)
             log_to(manifest_log, f"Patched debuggable={debug_var.get()} -> {out}")
             _show_manifest(out)
             status_var.set("Manifest patched")
         except Exception as exc:
-            messagebox.showerror("Patch Failed", str(exc))
+            messagebox.showerror("Patch Failed", str(exc), parent=root)
 
     mbtns = ttk.Frame(tab_manifest)
     mbtns.pack(fill="x")
@@ -219,7 +239,7 @@ def launch_gui() -> None:
         mbtns,
         text="Open Manifest...",
         command=lambda: _show_manifest(
-            filedialog.askopenfilename(title="Select AndroidManifest.xml", filetypes=[("All files", "*.*")])
+            filedialog.askopenfilename(parent=root, title="Select AndroidManifest.xml", filetypes=[("All files", "*.*")])
         ),
     ).pack(side="left", padx=(0, 6))
     ttk.Button(mbtns, text="Inspect", command=_show_manifest).pack(side="left", padx=(0, 6))
@@ -238,11 +258,13 @@ def launch_gui() -> None:
     ttk.Label(stop, text="APK:").pack(side="left", padx=(0, 6))
     ttk.Entry(stop, textvariable=sig_var).pack(side="left", fill="x", expand=True, padx=(0, 6))
 
-    sig_log = make_log(tab_sig, height=9)
-    sig_log.pack(fill="x", pady=(0, 8))
+    sig_log_frame, sig_log = make_log(tab_sig, height=9)
+    sig_log_frame.pack(fill="x", pady=(0, 8))
 
     def _show_sig(path=None):
-        target = (path or sig_var.get()).strip()
+        if path == "":
+            return
+        target = (sig_var.get() if path is None else path).strip()
         if not target:
             return
         sig_var.set(target)
@@ -266,28 +288,31 @@ def launch_gui() -> None:
                                     f"public_key={signer.get('public_key_size')} B")
             status_var.set("Signature inspected")
         except Exception as exc:
-            messagebox.showerror("Signature Error", str(exc))
+            messagebox.showerror("Signature Error", str(exc), parent=root)
 
     def _stamp():
         target = sig_var.get().strip()
         if not target:
             return
-        out = filedialog.asksaveasfilename(title="Save APK with APKit digest", initialfile="digest.apk")
+        out = filedialog.asksaveasfilename(parent=root, title="Save APK with APKit digest", initialfile="digest.apk")
         if not out:
             return
         try:
             with open(target, "rb") as fh:
                 stamped = attach_digest_block(fh.read())
+            if os.path.abspath(out) == os.path.abspath(target):
+                shutil.copy2(target, target + ".bak")
             with open(out, "wb") as fh:
                 fh.write(stamped)
             messagebox.showinfo(
                 "Digest added",
                 "Wrote an APKit integrity pair (0x61706B74).\nThis is NOT an APK signature; "
                 "use apksigner with a keystore to sign.",
+                parent=root,
             )
             _show_sig(out)
         except Exception as exc:
-            messagebox.showerror("Stamp Failed", str(exc))
+            messagebox.showerror("Stamp Failed", str(exc), parent=root)
 
     merge_box = ttk.LabelFrame(tab_sig, text="Merge split APKs (base + library/config splits)", padding=10)
     merge_box.pack(fill="both", expand=True)
@@ -296,16 +321,28 @@ def launch_gui() -> None:
     merge_inputs: list = []
 
     def _add_merge_input():
-        paths = filedialog.askopenfilenames(title="Select split APKs", filetypes=[("APK", "*.apk"), ("All files", "*.*")])
+        paths = filedialog.askopenfilenames(parent=root, title="Select split APKs", filetypes=[("APK", "*.apk"), ("All files", "*.*")])
         for path in paths:
             merge_inputs.append(path)
             merge_list.insert("end", f"{path} ({os.path.getsize(path):,} B)")
 
+    def _remove_merge_input():
+        sel = merge_list.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        merge_list.delete(idx)
+        merge_inputs.pop(idx)
+
+    def _clear_merge_inputs():
+        merge_inputs.clear()
+        merge_list.delete(0, "end")
+
     def _merge():
         if len(merge_inputs) < 1:
-            messagebox.showwarning("No APKs", "Add at least one APK to merge.")
+            messagebox.showwarning("No APKs", "Add at least one APK to merge.", parent=root)
             return
-        out = filedialog.asksaveasfilename(title="Save merged APK", initialfile="universal.apk")
+        out = filedialog.asksaveasfilename(parent=root, title="Save merged APK", initialfile="universal.apk")
         if not out:
             return
         try:
@@ -321,7 +358,8 @@ def launch_gui() -> None:
             status_var.set("APKs merged")
         except Exception as exc:
             log_to(sig_log, f"[ERROR] {exc}\n{traceback.format_exc(limit=2)}")
-            messagebox.showerror("Merge Failed", str(exc))
+            status_var.set("Merge failed")
+            messagebox.showerror("Merge Failed", str(exc), parent=root)
 
     sbtns = ttk.Frame(tab_sig)
     sbtns.pack(fill="x")
@@ -329,7 +367,7 @@ def launch_gui() -> None:
         sbtns,
         text="Open APK...",
         command=lambda: _show_sig(
-            filedialog.askopenfilename(title="Select APK", filetypes=[("APK", "*.apk"), ("All files", "*.*")])
+            filedialog.askopenfilename(parent=root, title="Select APK", filetypes=[("APK", "*.apk"), ("All files", "*.*")])
         ),
     ).pack(side="left", padx=(0, 6))
     ttk.Button(sbtns, text="Inspect Signature", command=_show_sig).pack(side="left", padx=(0, 6))
@@ -338,6 +376,8 @@ def launch_gui() -> None:
     mbtns2 = ttk.Frame(merge_box)
     mbtns2.pack(fill="x")
     ttk.Button(mbtns2, text="Add APKs...", command=_add_merge_input).pack(side="left", padx=(0, 6))
+    ttk.Button(mbtns2, text="Remove Selected", command=_remove_merge_input).pack(side="left", padx=(0, 6))
+    ttk.Button(mbtns2, text="Clear", command=_clear_merge_inputs).pack(side="left", padx=(0, 12))
     ttk.Button(mbtns2, text="Merge As...", command=_merge).pack(side="left")
 
     status_bar = ttk.Label(root, textvariable=status_var, relief="sunken", anchor="w", padding=(8, 3))
